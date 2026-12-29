@@ -1,0 +1,19 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "scheduler")) "true" }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "scheduler"
+      "values" .Values.scheduler
+      "image" (include "platform.image" (dict "image" .Values.platform.image "defaultTag" .Chart.AppVersion))
+      "pullPolicy" .Values.platform.image.pullPolicy
+      "uid" 1001
+      "command" (include "platform.bashCommand" .)
+      "args" (include "platform.schedulerArgs" .)
+      "env" (include "platform.djangoEnv" .)
+      "envFrom" (include "platform.djangoEnvFrom" .)
+   ) }}
+{{- end }}
+
+{{/* beat has nothing to probe: it holds no socket and answers no inspect call. */}}
+{{- define "platform.schedulerArgs" -}}
+- celery -A config.celery_app beat
+{{- end }}

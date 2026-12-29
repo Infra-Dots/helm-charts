@@ -1,0 +1,42 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "registry")) "true" }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "registry"
+      "values" .Values.registry
+      "image" (include "platform.image" (dict "image" .Values.registry.image "defaultTag" .Chart.AppVersion))
+      "pullPolicy" .Values.registry.image.pullPolicy
+      "uid" 65532
+      "readOnly" true
+      "port" 8080
+      "env" (include "platform.registryEnv" .)
+      "envFrom" (include "platform.registryEnvFrom" .)
+      "probes" (include "platform.registryProbes" .)
+   ) }}
+{{- end }}
+
+{{/* Cluster-internal: every protocol request forwards the caller's bearer token to the API, which
+applies its own permission rules (the registry verifies no JWT itself). */}}
+{{- define "platform.registryEnv" -}}
+- name: IDP_BASE_URL
+  value: {{ include "platform.internalApiUrl" . | quote }}
+{{- end }}
+
+{{- define "platform.registryEnvFrom" -}}
+- secretRef:
+    name: {{ include "platform.registrySecretName" . }}
+{{- end }}
+
+{{- define "platform.registryProbes" -}}
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+{{- end }}

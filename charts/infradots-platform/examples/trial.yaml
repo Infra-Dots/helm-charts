@@ -1,0 +1,20 @@
+# The smallest install that works: the platform, the dashboard and one executor runner, with
+# Postgres and Redis you already run. Put the secret values in a Secret for anything beyond a trial.
+externalUrl: https://idp.example.com
+
+license:
+  token: <your Enterprise license token>
+
+platform:
+  secretData:
+    DATABASE_URL: postgres://idp:<password>@postgres.databases:5432/idp
+    REDIS_URL: redis://:<password>@redis.databases:6379/0
+    DJANGO_SECRET_KEY: <openssl rand -hex 32>
+    IDP_JWT_KEY: <openssl rand -hex 32>
+    IDP_ENCRYPTION_KEY: <openssl rand -hex 32>
+    MAILGUN_API_KEY: <mailgun key, or any value if the platform sends no mail>
+
+ingress:
+  className: nginx
+  tls:
+    secretName: idp-example-com-tls

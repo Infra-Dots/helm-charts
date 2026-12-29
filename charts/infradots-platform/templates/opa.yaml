@@ -1,0 +1,63 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "opa")) "true" }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "opa"
+      "values" .Values.opa
+      "image" (include "platform.image" (dict "image" .Values.opa.image "defaultTag" "latest"))
+      "pullPolicy" .Values.opa.image.pullPolicy
+      "uid" 1000
+      "readOnly" true
+      "port" 8181
+      "servicePort" 8181
+      "args" (include "platform.opaArgs" .)
+      "env" (include "platform.opaEnv" .)
+      "probes" (include "platform.opaProbes" .)
+      "volumeMounts" (include "platform.opaVolumeMounts" .)
+      "volumes" (include "platform.opaVolumes" .)
+      "podAnnotations" (include "platform.opaConfigChecksum" .)
+   ) }}
+{{- end }}
+
+{{- define "platform.opaArgs" -}}
+- run
+- --server
+- --addr=:8181
+- --config-file=/config/config.yaml
+- --log-format=json
+{{- end }}
+
+{{- define "platform.opaEnv" -}}
+- name: OPA_SERVER
+  value: "1"
+{{- end }}
+
+{{/* Ready only once the policy bundle has loaded; live as soon as the server answers. */}}
+{{- define "platform.opaProbes" -}}
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /health?bundles
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+{{- end }}
+
+{{- define "platform.opaVolumeMounts" -}}
+- name: configmap
+  mountPath: /config
+{{- end }}
+
+{{- define "platform.opaVolumes" -}}
+- name: configmap
+  configMap:
+    name: {{ include "platform.fullname" . }}-opa
+{{- end }}
+
+{{- define "platform.opaConfigChecksum" -}}
+checksum/config: {{ include "platform.opaConfig" . | sha256sum }}
+{{- end }}

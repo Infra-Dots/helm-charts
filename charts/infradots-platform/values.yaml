@@ -1,0 +1,340 @@
+# The URL your users, VCS webhooks and runners reach this install on. Required; one hostname serves
+# the dashboard, the API, the websocket and the module registry.
+externalUrl: ""
+
+# Which components the release runs. A component's own `enabled: true` or `false` overrides the
+# flavour, so `--set flavour=simple --set registry.enabled=true` is a flavour plus one component.
+flavour: simple
+
+# api, worker and scheduler are the platform itself: the API serves requests, the worker runs every
+# job and the scheduler fires the periodic tasks. None of the three is useful without the others.
+flavours:
+  # The platform, the dashboard and Terraform/OpenTofu execution.
+  simple: [api, worker, scheduler, app, executor]
+  # ...and the agent runner, which reviews and implements infrastructure changes.
+  agents: [api, worker, scheduler, app, executor, agent]
+  # ...and the private module registry and the policy engine for plan policies.
+  full: [api, worker, scheduler, app, executor, agent, registry, opa]
+
+# Enterprise license, which is also the credential for the InfraDots image gate: it checks the
+# license and that the organization is on the Enterprise plan, then serves the platform images from
+# Amazon ECR. The runner and OPA images are public and need none of this.
+license:
+  # Recommended: a docker-registry Secret you create, e.g.
+  #   kubectl create secret docker-registry infradots-license \
+  #     --docker-server=registry.infradots.com --docker-username=license --docker-password=<token>
+  existingSecret: ""
+  # Or the license token itself; the chart then creates the Secret.
+  token: ""
+  registry: registry.infradots.com
+  username: license
+
+# Shared by every component of the platform (api, worker, scheduler).
+platform:
+  image:
+    repository: registry.infradots.com/infradots/idp
+    # Defaults to the chart's appVersion, which tracks the platform release.
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  # The platform's secret environment. Required keys: DATABASE_URL, REDIS_URL, DJANGO_SECRET_KEY,
+  # IDP_JWT_KEY, IDP_ENCRYPTION_KEY, MAILGUN_API_KEY. See the chart README for the optional ones.
+  # Recommended: a Secret you create (or one your external-secrets operator syncs).
+  existingSecret: ""
+  # Or the values themselves; the chart then creates the Secret. Fine for a trial, not for git.
+  secretData: {}
+
+  settingsModule: config.settings.production
+  # The Django admin, served under externalUrl. Keep the trailing slash.
+  adminUrl: idp_admin/
+  # Sender of the platform's own mail. Defaults to the Mailgun domain's noreply address.
+  fromEmail: ""
+  # Where "InfraDots" links in the product point. Defaults to externalUrl.
+  websiteUrl: ""
+  # Cookie scope. Defaults to externalUrl's hostname.
+  cookieDomain: ""
+
+  # The periodic tasks the scheduler runs. The API's migrate init container writes these into the
+  # scheduler's table, so removing one here removes it on the next upgrade.
+  schedules:
+    - idp.workers.tasks.clear_stuck_running_jobs
+    - idp.workers.tasks.clear_old_workers
+    - idp.workers.tasks.prune_state_versions
+    - idp.organizations.tasks.reprocess_stuck_queued_jobs
+    - idp.ai.tasks.run_drift_check
+    - idp.integrations.tasks.remind_pending_approval_jobs
+    - idp.ai.tasks.reprocess_blocked_implementation_targets_sweep
+    - idp.integrations.tasks.purge_integration_events
+    - idp.ai.tasks.fail_stale_running_agents
+    - idp.ai.tasks.sweep_agent_runner_queue
+    - idp.ai.tasks.retire_expired_learnings
+    - idp.ai.apply_tracking.check_agent_applies
+    - idp.generics.tasks.get_opentofu_releases
+    - idp.generics.tasks.get_terragrunt_releases
+    - idp.organizations.tasks.check_module_releases
+    - idp.organizations.tasks.run_untracked_scan
+
+  # Added to api, worker and scheduler, e.g. DJANGO_ACCOUNT_ALLOW_REGISTRATION or a throttle rate.
+  extraEnv: []
+  extraEnvFrom: []
+
+api:
+  enabled: null
+  replicaCount: 2
+  # Runs `manage.py migrate` and materialises the schedules before the API starts. Turn it off only
+  # if you run migrations yourself; an upgrade without it serves the new code on the old schema.
+  migrations: true
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+worker:
+  enabled: null
+  replicaCount: 2
+  # Organizations whose agent runs go to the agent runners instead of running in the worker:
+  # "" (none), "all", or comma-separated organization names.
+  agentCloudRunners: ""
+  resources:
+    requests:
+      cpu: 750m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+scheduler:
+  enabled: null
+  # Exactly one: two schedulers fire every periodic task twice.
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# The dashboard.
+app:
+  enabled: null
+  replicaCount: 2
+  image:
+    repository: registry.infradots.com/infradots/idp-app
+    tag: "2.57.0"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# Shared by the runners below: where they register. Defaults to the API's in-cluster Service, so
+# runner traffic never leaves the cluster. Set it to externalUrl for runners in another cluster --
+# and then install the infradots-runner chart there instead of this one.
+runners:
+  idpUrl: ""
+
+# Claims the Terraform/OpenTofu/Terragrunt jobs of the workspaces assigned to its pool. One job at a
+# time per replica. Not deployed until a registration token is set: create the pool in the dashboard
+# (Worker Pools -> kind "executor") once the platform is up, then upgrade with its token.
+executor:
+  enabled: null
+  replicaCount: 2
+  image:
+    repository: public.ecr.aws/e5i7i1j1/idp-executor
+    tag: "1.9.0"
+    pullPolicy: IfNotPresent
+  registration:
+    existingSecret: ""
+    existingSecretKey: REGISTRATION_TOKEN
+    token: ""
+  # Keep downloaded terraform/tofu/terragrunt binaries between jobs (for the pod's lifetime).
+  executableCache:
+    enabled: true
+    sizeLimit: 2Gi
+  workDir:
+    sizeLimit: 10Gi
+  # Mirrors for the terraform and terragrunt downloads.
+  terraformReleasesUrl: ""
+  terragruntReleasesUrl: ""
+  logLevel: INFO
+  # SIGTERM lets the job in progress finish first, so give it as long as your longest apply.
+  # Shorter, and a rollout can stop an apply half-way.
+  terminationGracePeriodSeconds: 3600
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  extraEnv: []
+  extraEnvFrom: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# Claims the review and implementation runs routed to its agent pool. One run at a time per replica.
+# Needs a registration token too, from a pool of kind "agent".
+agent:
+  enabled: null
+  replicaCount: 1
+  image:
+    repository: public.ecr.aws/e5i7i1j1/idp-agent
+    tag: "0.5.0"
+    pullPolicy: IfNotPresent
+  registration:
+    existingSecret: ""
+    existingSecretKey: REGISTRATION_TOKEN
+    token: ""
+  # Where the agent's model calls go. The platform chooses which Claude model each agent uses; this
+  # only changes where the call is made. For the full matrix see the infradots-runner chart.
+  model:
+    # anthropic | bedrock | vertex | foundry
+    provider: anthropic
+    # The platform's model names -> your provider's model ids. Required for every model the platform
+    # uses when the provider isn't anthropic.
+    map: {}
+    # A Secret with the provider's credentials as environment variables, e.g. ANTHROPIC_API_KEY.
+    existingSecret: ""
+    override: ""
+  workDir:
+    sizeLimit: 10Gi
+  terraformReleasesUrl: ""
+  opentofuReleasesUrl: ""
+  logLevel: INFO
+  # SIGTERM stops the runner at once: a run in progress is reported as interrupted.
+  terminationGracePeriodSeconds: 60
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  extraEnv: []
+  extraEnvFrom: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# The private module registry, served under externalUrl at /api/registry. Terraform addresses modules
+# by the platform's own hostname, so it gets no hostname of its own.
+registry:
+  enabled: null
+  replicaCount: 2
+  image:
+    repository: registry.infradots.com/infradots/idp-registry
+    tag: "0.2.0"
+    pullPolicy: IfNotPresent
+  # Its secret environment: IDP_API_TOKEN (a service account with the `registry` scope),
+  # REGISTRY_SIGNING_KEY, REGISTRY_BLOB_URL and the bucket's credentials.
+  existingSecret: ""
+  secretData: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      # A publish buffers the whole tarball to seal it in one pass, a download to decrypt it.
+      memory: 512Mi
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# OPA, which evaluates plan policies. Stateless: it holds only the Rego, which the API serves as a
+# bundle. Without it, policy checks fail closed.
+opa:
+  enabled: null
+  replicaCount: 2
+  image:
+    repository: docker.io/openpolicyagent/opa
+    tag: "1.4.2"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# The route to the dashboard, the API and the registry on externalUrl's hostname. Exactly one of
+# ingress and httpRoute: the dashboard takes `/` and the API the prefixes below it.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  # Cert for externalUrl's hostname; leave empty to terminate TLS in front of the cluster.
+  tls:
+    secretName: ""
+
+# For clusters on Gateway API instead of an Ingress controller.
+httpRoute:
+  enabled: false
+  parentRefs:
+    - name: infradots
+      sectionName: https
+  # Set on every rule, replacing the API's own 60s header. Ingress controllers usually send this
+  # themselves; a Gateway does not. Empty it when TLS ends somewhere else.
+  hsts: max-age=31536000; includeSubDomains
+
+serviceAccount:
+  create: true
+  # Defaults to the release's full name.
+  name: ""
+  annotations: {}
+  # No component calls the Kubernetes API. (Identity webhooks mount their own tokens.)
+  automountServiceAccountToken: false
+
+imagePullSecrets: []
+
+# Corporate egress proxy, for the runners' outbound calls.
+proxy:
+  httpsProxy: ""
+  httpProxy: ""
+  noProxy: ""

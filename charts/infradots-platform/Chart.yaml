@@ -1,0 +1,42 @@
+apiVersion: v2
+name: infradots-platform
+description: >-
+  The whole InfraDots platform in your own cluster: API, background workers, dashboard, the
+  Terraform/OpenTofu executor, the agent runner, the private module registry and the policy engine.
+type: application
+# The chart's own version. Bump it on every change: a merge to main publishes each new version.
+version: 0.1.0
+# The platform release: the default tag of the idp image (API, worker, scheduler).
+appVersion: "1.0.0"
+kubeVersion: ">=1.25.0-0"
+home: https://infradots.com
+sources:
+  - https://github.com/Infra-Dots/helm-charts
+keywords:
+  - infradots
+  - terraform
+  - opentofu
+  - infrastructure-as-code
+  - self-hosted
+  - ai-agent
+maintainers:
+  - name: InfraDots
+    url: https://infradots.com
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/images: |
+    - name: idp
+      image: registry.infradots.com/infradots/idp:1.0.0
+    - name: idp-app
+      image: registry.infradots.com/infradots/idp-app:2.57.0
+    - name: idp-registry
+      image: registry.infradots.com/infradots/idp-registry:0.2.0
+    - name: idp-agent
+      image: public.ecr.aws/e5i7i1j1/idp-agent:0.5.0
+    - name: idp-executor
+      image: public.ecr.aws/e5i7i1j1/idp-executor:1.9.0
+    - name: opa
+      image: docker.io/openpolicyagent/opa:1.4.2
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/Infra-Dots/helm-charts/tree/main/charts/infradots-platform

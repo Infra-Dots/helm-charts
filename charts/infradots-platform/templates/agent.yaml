@@ -1,0 +1,93 @@
+{{- $enabled := eq (include "platform.enabled" (dict "root" . "component" "agent")) "true" }}
+{{- if and $enabled (include "platform.hasToken" (dict "root" . "component" "agent")) }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "agent"
+      "values" .Values.agent
+      "image" (include "platform.image" (dict "image" .Values.agent.image "defaultTag" .Chart.AppVersion))
+      "pullPolicy" .Values.agent.image.pullPolicy
+      "uid" 1001
+      "readOnly" true
+      "gracePeriod" .Values.agent.terminationGracePeriodSeconds
+      "args" (include "platform.agentArgs" .)
+      "env" (include "platform.agentEnv" .)
+      "envFrom" (include "platform.agentEnvFrom" .)
+      "volumeMounts" (include "platform.agentVolumeMounts" .)
+      "volumes" (include "platform.agentVolumes" .)
+   ) }}
+{{- end }}
+
+{{- define "platform.agentArgs" -}}
+- run
+{{- end }}
+
+{{- define "platform.agentEnv" -}}
+- name: IDP_URL
+  value: {{ include "platform.runnerIdpUrl" . | quote }}
+- name: REGISTRATION_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "platform.tokenSecretName" (dict "root" . "component" "agent") }}
+      key: {{ include "platform.tokenSecretKey" (dict "root" . "component" "agent") }}
+# How the runner shows in its pool.
+- name: RUNNER_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+- name: WORK_DIR
+  value: /work
+# The root filesystem is read-only: everything else writable lives on /tmp.
+- name: HOME
+  value: /tmp
+- name: TMPDIR
+  value: /tmp
+- name: MODEL_PROVIDER
+  value: {{ .Values.agent.model.provider | quote }}
+{{- with .Values.agent.model.map }}
+- name: MODEL_MAP
+  value: {{ toJson . | quote }}
+{{- end }}
+{{- with .Values.agent.model.override }}
+- name: MODEL_OVERRIDE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.agent.terraformReleasesUrl }}
+- name: TERRAFORM_RELEASES_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.agent.opentofuReleasesUrl }}
+- name: OPENTOFU_RELEASES_URL
+  value: {{ . | quote }}
+{{- end }}
+- name: LOG_LEVEL
+  value: {{ .Values.agent.logLevel | quote }}
+{{- include "platform.proxyEnv" . }}
+{{- end }}
+
+{{- define "platform.agentEnvFrom" -}}
+{{- with .Values.agent.model.existingSecret }}
+- secretRef:
+    name: {{ . }}
+{{- end }}
+{{- with .Values.agent.extraEnvFrom }}
+{{- toYaml . }}
+{{- end }}
+{{- end }}
+
+{{- define "platform.agentVolumeMounts" -}}
+- name: work
+  mountPath: /work
+- name: tmp
+  mountPath: /tmp
+{{- end }}
+
+{{/* Each run clones into its own directory under /work, removed when the run ends. It must allow
+running programs: the fmt check's terraform and git's credential helper run from there. */}}
+{{- define "platform.agentVolumes" -}}
+- name: work
+  emptyDir:
+    sizeLimit: {{ .Values.agent.workDir.sizeLimit }}
+- name: tmp
+  emptyDir:
+    sizeLimit: 1Gi
+{{- end }}

@@ -1,0 +1,12 @@
+# chart-testing: the "simple" flavour with everything given inline.
+externalUrl: https://idp.ci.example.com
+license:
+  token: ci-license
+platform:
+  secretData:
+    DATABASE_URL: postgres://idp:idp@postgres/idp
+    REDIS_URL: redis://redis:6379/0
+    DJANGO_SECRET_KEY: ci
+    IDP_JWT_KEY: ci
+    IDP_ENCRYPTION_KEY: ci
+    MAILGUN_API_KEY: ci

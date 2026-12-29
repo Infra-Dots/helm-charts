@@ -1,0 +1,41 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "worker")) "true" }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "worker"
+      "values" .Values.worker
+      "image" (include "platform.image" (dict "image" .Values.platform.image "defaultTag" .Chart.AppVersion))
+      "pullPolicy" .Values.platform.image.pullPolicy
+      "uid" 1001
+      "command" (include "platform.bashCommand" .)
+      "args" (include "platform.workerArgs" .)
+      "env" (include "platform.workerEnv" .)
+      "envFrom" (include "platform.djangoEnvFrom" .)
+      "probes" (include "platform.celeryProbes" .)
+   ) }}
+{{- end }}
+
+{{- define "platform.workerArgs" -}}
+- celery -A config.celery_app worker --loglevel=info --pool threads
+{{- end }}
+
+{{- define "platform.workerEnv" -}}
+{{- include "platform.djangoEnv" . }}
+- name: AGENT_CLOUD_RUNNERS
+  value: {{ .Values.worker.agentCloudRunners | quote }}
+{{- end }}
+
+{{/* `inspect ping` answers only once the worker has a broker connection and a free thread. */}}
+{{- define "platform.celeryProbes" -}}
+livenessProbe:
+  exec:
+    command: ["celery", "-A", "config.celery_app", "inspect", "ping"]
+  initialDelaySeconds: 30
+  timeoutSeconds: 10
+  periodSeconds: 20
+readinessProbe:
+  exec:
+    command: ["celery", "-A", "config.celery_app", "inspect", "ping"]
+  initialDelaySeconds: 30
+  timeoutSeconds: 10
+  periodSeconds: 20
+{{- end }}

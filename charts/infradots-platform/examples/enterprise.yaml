@@ -1,0 +1,42 @@
+# Every component, with the secrets managed outside the chart and the agent on Bedrock.
+externalUrl: https://idp.example.com
+flavour: full
+
+license:
+  existingSecret: infradots-license
+
+platform:
+  # Synced by external-secrets / Vault; see the chart README for the keys.
+  existingSecret: idp-credentials
+
+registry:
+  existingSecret: idp-registry-credentials
+
+executor:
+  replicaCount: 4
+  registration:
+    existingSecret: idp-pools
+    existingSecretKey: EXECUTOR_TOKEN
+
+agent:
+  replicaCount: 2
+  registration:
+    existingSecret: idp-pools
+    existingSecretKey: AGENT_TOKEN
+  model:
+    provider: bedrock
+    map:
+      claude-opus-5: eu.anthropic.claude-opus-5-v1:0
+      claude-sonnet-5: eu.anthropic.claude-sonnet-5-v1:0
+
+# Bedrock through IRSA rather than a static key.
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/infradots-bedrock
+
+ingress:
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    secretName: idp-example-com-tls

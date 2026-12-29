@@ -1,0 +1,41 @@
+InfraDots {{ .Chart.AppVersion }} -- flavour "{{ .Values.flavour }}" -- {{ include "platform.externalUrl" . }}
+
+Running:
+{{- range $component := list "api" "worker" "scheduler" "app" "registry" "opa" }}
+{{- if eq (include "platform.enabled" (dict "root" $ "component" $component)) "true" }}
+  {{ $component }}
+{{- end }}
+{{- end }}
+{{- range $component := list "executor" "agent" }}
+{{- if eq (include "platform.enabled" (dict "root" $ "component" $component)) "true" }}
+{{- if include "platform.hasToken" (dict "root" $ "component" $component) }}
+  {{ $component }} runner
+{{- end }}
+{{- end }}
+{{- end }}
+
+1. Point {{ include "platform.host" . }} at your {{ .Values.httpRoute.enabled | ternary "Gateway" "Ingress controller" }}.
+
+2. Sign up at {{ include "platform.externalUrl" . }} -- the first account creates the first
+   organization. For the Django admin at {{ include "platform.externalUrl" . }}/{{ .Values.platform.adminUrl | trimPrefix "/" }}:
+   kubectl exec deploy/{{ include "platform.fullname" . }}-api -- python3 manage.py createsuperuser
+
+{{- $pending := list }}
+{{- range $component := list "executor" "agent" }}
+{{- if and (eq (include "platform.enabled" (dict "root" $ "component" $component)) "true") (not (include "platform.hasToken" (dict "root" $ "component" $component))) }}
+{{- $pending = append $pending $component }}
+{{- end }}
+{{- end }}
+{{- with $pending }}
+
+3. The {{ join " and " . }} runner{{ if gt (len .) 1 }}s are{{ else }} is{{ end }} not deployed yet: a pool's
+   registration token is issued by the platform, so it cannot exist before this install does.
+   Create one pool per runner kind in the dashboard (Worker Pools), then for each:
+
+     kubectl create secret generic idp-{{ index . 0 }}-pool --from-literal=REGISTRATION_TOKEN=<token>
+   {{- range . }}
+     helm upgrade ... --set {{ . }}.registration.existingSecret=idp-{{ . }}-pool
+   {{- end }}
+{{- end }}
+
+Docs: https://github.com/Infra-Dots/helm-charts/tree/main/charts/infradots-platform
