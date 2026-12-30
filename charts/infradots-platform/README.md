@@ -42,7 +42,7 @@ Bring:
      --docker-password=<pull token>
    kubectl -n infradots create secret generic idp-credentials \
      --from-literal=DATABASE_URL=postgres://idp:<pw>@postgres:5432/idp \
-     --from-literal=REDIS_URL=redis://:<pw>@redis:6379/0
+     --from-literal=REDIS_URL=redis://default:<pw>@redis:6379/0
    ```
    Skip the second Secret entirely to run both in the cluster: `--set postgresql.enabled=true --set
    redis.enabled=true` below. Either way the chart generates `DJANGO_SECRET_KEY`, `IDP_JWT_KEY` and
@@ -90,7 +90,7 @@ written to, so it must carry every key itself.
 | Key | |
 |---|---|
 | `DATABASE_URL` | `postgres://user:password@host:5432/idp`. Not needed with `postgresql.enabled` |
-| `REDIS_URL` | `redis://:password@host:6379/0`. Not needed with `redis.enabled` |
+| `REDIS_URL` | `redis://default:password@host:6379/0`. Not needed with `redis.enabled` |
 | `DJANGO_SECRET_KEY` | Signs sessions. Rotating it logs everyone out. *Generated when absent* |
 | `IDP_JWT_KEY` | Signs the platform's own API tokens. Rotating it invalidates every issued token. *Generated when absent* |
 | `IDP_ENCRYPTION_KEY` | Encrypts stored credentials (VCS tokens, cloud keys, variables). A Fernet key: the base64 of 32 bytes, i.e. `openssl rand -base64 32`, not `-hex`. *Generated when absent* — and **lose it and that data is unreadable**, so back up the Secret before you back up the database |
