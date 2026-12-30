@@ -56,21 +56,22 @@ jobs:
             --namespace "$NAMESPACE" --create-namespace \
             -f "$VALUES" --wait --timeout 5m
 
+      # The client runs in the datastore's own pod: `kubectl run -i` races the attach against the
+      # container's start and loses the output entirely ("container not found in pod"). The URL
+      # names the Service, so DNS, port, password and database name are still all exercised.
       - name: PostgreSQL accepts the URL the chart built
         run: |
           url=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-datastore" \
             -o jsonpath='{.data.DATABASE_URL}' | base64 -d)
-          kubectl -n "$NAMESPACE" run psql-check --rm -i --restart=Never --quiet \
-            --image=docker.io/library/postgres:16-alpine \
-            --env="URL=$url" --command -- sh -c 'psql "$URL" -c "select 1"' | grep -q '1 row'
+          kubectl -n "$NAMESPACE" exec "statefulset/$FULLNAME-postgresql" -- \
+            psql "$url" -c 'select 1' | grep -q '1 row'
 
       - name: Redis accepts the URL the chart built
         run: |
           url=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-datastore" \
             -o jsonpath='{.data.REDIS_URL}' | base64 -d)
-          kubectl -n "$NAMESPACE" run redis-check --rm -i --restart=Never --quiet \
-            --image=docker.io/library/redis:7-alpine \
-            --env="URL=$url" --command -- sh -c 'redis-cli -u "$URL" ping' | grep -q PONG
+          kubectl -n "$NAMESPACE" exec "statefulset/$FULLNAME-redis" -- \
+            redis-cli -u "$url" ping | grep -q PONG
 
       # The flag's whole point: the data outlives the pod. A PVC that is not really mounted, or a
       # PGDATA that lands on the mount point itself, only shows up here.
