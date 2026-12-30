@@ -1,7 +1,8 @@
 # chart-testing: the "simple" flavour with everything given inline.
 externalUrl: https://idp.ci.example.com
 license:
-  token: ci-license
+  organization: ci-org
+  token: idp_ci
 platform:
   secretData:
     DATABASE_URL: postgres://idp:idp@postgres/idp
@@ -9,4 +10,3 @@ platform:
     DJANGO_SECRET_KEY: ci
     IDP_JWT_KEY: ci
     IDP_ENCRYPTION_KEY: ci
-    MAILGUN_API_KEY: ci

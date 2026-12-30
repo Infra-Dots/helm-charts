@@ -38,4 +38,16 @@ Running:
    {{- end }}
 {{- end }}
 
+{{- if not .Values.platform.existingSecret }}
+
+Back up the Secret {{ include "platform.secretName" . }} now. The keys you did not supply were
+generated into it, and IDP_ENCRYPTION_KEY is the only thing that can read the credentials your
+organizations store -- lose it and that data is gone, database backup or not.
+{{- end }}
+{{- if or .Values.postgresql.enabled .Values.redis.enabled }}
+
+{{ join " and " (compact (list (.Values.postgresql.enabled | ternary "PostgreSQL" "") (.Values.redis.enabled | ternary "Redis" ""))) }} run in this cluster: one replica each, one PVC each, no
+replication and no backups. Their passwords are in {{ include "platform.datastoreSecretName" . }}.
+{{- end }}
+
 Docs: https://github.com/Infra-Dots/helm-charts/tree/main/charts/infradots-platform

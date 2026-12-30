@@ -1,0 +1,14 @@
+# chart-testing: PostgreSQL and Redis in the cluster, and no platform Secret at all -- the chart
+# generates the three keys and builds both URLs itself.
+externalUrl: https://idp.ci.example.com
+license:
+  organization: ci-org
+  token: idp_ci
+postgresql:
+  enabled: true
+  persistence:
+    size: 5Gi
+redis:
+  enabled: true
+  persistence:
+    size: 1Gi

@@ -96,15 +96,26 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 
-{{/* The Secret with the platform's secret environment; fails when neither value is set. */}}
+{{/* The Secret with the platform's secret environment. Without existingSecret the chart creates it
+from secretData, generating DJANGO_SECRET_KEY, IDP_JWT_KEY and IDP_ENCRYPTION_KEY when they are not
+given. A database and a Redis it cannot generate: those are either in-cluster or in the Secret. */}}
 {{- define "platform.secretName" -}}
 {{- if .Values.platform.existingSecret }}
 {{- .Values.platform.existingSecret }}
-{{- else if .Values.platform.secretData }}
-{{- printf "%s-credentials" (include "platform.fullname" .) }}
 {{- else }}
-{{- fail "platform: set existingSecret (recommended) or secretData -- DATABASE_URL, REDIS_URL, DJANGO_SECRET_KEY, IDP_JWT_KEY, IDP_ENCRYPTION_KEY and MAILGUN_API_KEY at least" }}
+{{- if and (not .Values.postgresql.enabled) (not (hasKey .Values.platform.secretData "DATABASE_URL")) }}
+{{- fail "no database: set postgresql.enabled=true for one in the cluster, or give DATABASE_URL in platform.secretData or platform.existingSecret" }}
 {{- end }}
+{{- if and (not .Values.redis.enabled) (not (hasKey .Values.platform.secretData "REDIS_URL")) }}
+{{- fail "no redis: set redis.enabled=true for one in the cluster, or give REDIS_URL in platform.secretData or platform.existingSecret" }}
+{{- end }}
+{{- printf "%s-credentials" (include "platform.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{/* The Secret holding the in-cluster datastores' passwords and the URLs built from them. */}}
+{{- define "platform.datastoreSecretName" -}}
+{{- printf "%s-datastore" (include "platform.fullname" .) }}
 {{- end }}
 
 {{- define "platform.registrySecretName" -}}
@@ -187,6 +198,22 @@ has none yet and the runner is skipped until it does (see NOTES.txt). */}}
   value: "{{ include "platform.host" . }},{{ include "platform.fullname" . }}-api,$(POD_IP)"
 - name: CORS_ALLOWED_ORIGINS
   value: {{ $url | quote }}
+{{- /* An in-cluster datastore's URL is built by the chart. These are env, not envFrom, because env
+wins on a duplicate name: a DATABASE_URL left over in the platform Secret does not take over. */}}
+{{- if .Values.postgresql.enabled }}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "platform.datastoreSecretName" . }}
+      key: DATABASE_URL
+{{- end }}
+{{- if .Values.redis.enabled }}
+- name: REDIS_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "platform.datastoreSecretName" . }}
+      key: REDIS_URL
+{{- end }}
 - name: IDP_URL
   value: {{ $url | quote }}
 - name: IDP_APP_URL
@@ -200,6 +227,12 @@ has none yet and the runner is skipped until it does (see NOTES.txt). */}}
 {{- with .Values.platform.fromEmail }}
 - name: DJANGO_DEFAULT_FROM_EMAIL
   value: {{ . | quote }}
+{{- end }}
+{{- if not .Values.platform.email.enabled }}
+- name: DJANGO_EMAIL_BACKEND
+  value: django.core.mail.backends.dummy.EmailBackend
+- name: IDP_EMAIL_CONFIRMATION_REQUIRED
+  value: "false"
 {{- end }}
 {{- if eq (include "platform.enabled" (dict "root" . "component" "opa")) "true" }}
 - name: OPA_URL

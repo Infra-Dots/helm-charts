@@ -16,30 +16,32 @@ flavours:
   # ...and the private module registry and the policy engine for plan policies.
   full: [api, worker, scheduler, app, executor, agent, registry, opa]
 
-# Enterprise license, which is also the credential for the InfraDots image gate: it checks the
-# license and that the organization is on the Enterprise plan, then serves the platform images from
-# Amazon ECR. The runner and OPA images are public and need none of this.
 license:
   # Recommended: a docker-registry Secret you create, e.g.
   #   kubectl create secret docker-registry infradots-license \
-  #     --docker-server=registry.infradots.com --docker-username=license --docker-password=<token>
+  #     --docker-server=registry.infradots.com --docker-username="<your organization>" \
+  #     --docker-password=<token>
   existingSecret: ""
-  # Or the license token itself; the chart then creates the Secret.
+  # Or the pull token itself (idp_...); the chart then creates the Secret.
   token: ""
   registry: registry.infradots.com
-  username: license
+  # Your InfraDots organization's name, which is the registry username. Renaming the organization
+  # invalidates its pull tokens, so a rename needs a new token here.
+  organization: ""
 
 # Shared by every component of the platform (api, worker, scheduler).
 platform:
   image:
-    repository: registry.infradots.com/infradots/idp
+    repository: registry.infradots.com/idp
     # Defaults to the chart's appVersion, which tracks the platform release.
     tag: ""
     pullPolicy: IfNotPresent
 
-  # The platform's secret environment. Required keys: DATABASE_URL, REDIS_URL, DJANGO_SECRET_KEY,
-  # IDP_JWT_KEY, IDP_ENCRYPTION_KEY, MAILGUN_API_KEY. See the chart README for the optional ones.
-  # Recommended: a Secret you create (or one your external-secrets operator syncs).
+  # The platform's secret environment. Needs DATABASE_URL and REDIS_URL unless the datastores below
+  # run in the cluster; DJANGO_SECRET_KEY, IDP_JWT_KEY and IDP_ENCRYPTION_KEY are generated when
+  # absent and then kept across upgrades. See the chart README for the optional keys.
+  # Recommended: a Secret you create (or one your external-secrets operator syncs). Nothing is
+  # generated into a Secret the chart does not own, so this one carries every key itself.
   existingSecret: ""
   # Or the values themselves; the chart then creates the Secret. Fine for a trial, not for git.
   secretData: {}
@@ -47,15 +49,17 @@ platform:
   settingsModule: config.settings.production
   # The Django admin, served under externalUrl. Keep the trailing slash.
   adminUrl: idp_admin/
-  # Sender of the platform's own mail. Defaults to the Mailgun domain's noreply address.
+  # Off by default: a self-hosted install has no Mailgun account. The platform then sends nothing
+  # and activates a new signup immediately instead of mailing it a confirmation link. Turning this
+  # on needs MAILGUN_API_KEY in the platform Secret.
+  email:
+    enabled: false
   fromEmail: ""
   # Where "InfraDots" links in the product point. Defaults to externalUrl.
   websiteUrl: ""
   # Cookie scope. Defaults to externalUrl's hostname.
   cookieDomain: ""
 
-  # The periodic tasks the scheduler runs. The API's migrate init container writes these into the
-  # scheduler's table, so removing one here removes it on the next upgrade.
   schedules:
     - idp.workers.tasks.clear_stuck_running_jobs
     - idp.workers.tasks.clear_old_workers
@@ -74,15 +78,12 @@ platform:
     - idp.organizations.tasks.check_module_releases
     - idp.organizations.tasks.run_untracked_scan
 
-  # Added to api, worker and scheduler, e.g. DJANGO_ACCOUNT_ALLOW_REGISTRATION or a throttle rate.
   extraEnv: []
   extraEnvFrom: []
 
 api:
   enabled: null
   replicaCount: 2
-  # Runs `manage.py migrate` and materialises the schedules before the API starts. Turn it off only
-  # if you run migrations yourself; an upgrade without it serves the new code on the old schema.
   migrations: true
   resources:
     requests:
@@ -141,7 +142,7 @@ app:
   enabled: null
   replicaCount: 2
   image:
-    repository: registry.infradots.com/infradots/idp-app
+    repository: registry.infradots.com/idp-app
     tag: "2.57.0"
     pullPolicy: IfNotPresent
   resources:
@@ -157,6 +158,61 @@ app:
   tolerations: []
   affinity: {}
   priorityClassName: ""
+
+# In-cluster PostgreSQL, for a trial or an install with no managed database. Off: DATABASE_URL comes
+# from the platform Secret. One replica, one PVC, no replication, no failover and no backups -- take
+# the managed database for anything you cannot afford to lose.
+postgresql:
+  enabled: false
+  image:
+    repository: docker.io/library/postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
+  auth:
+    database: idp
+    username: idp
+    # Generated when empty, then kept across upgrades. Keep it alphanumeric: it goes into
+    # DATABASE_URL as given, without escaping.
+    password: ""
+  persistence:
+    size: 20Gi
+    # Empty takes the cluster's default StorageClass.
+    storageClass: ""
+  # The alpine image's postgres user. The Debian-based tags use 999.
+  uid: 70
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  nodeSelector: {}
+  tolerations: []
+
+# In-cluster Redis: Celery's broker and the cache. Off: REDIS_URL comes from the platform Secret.
+# Append-only, with no maxmemory -- evicting a broker's keys loses queued jobs.
+redis:
+  enabled: false
+  image:
+    repository: docker.io/library/redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
+  auth:
+    # Generated when empty, then kept across upgrades. Alphanumeric, as above.
+    password: ""
+  persistence:
+    size: 8Gi
+    storageClass: ""
+  # The official image's redis user.
+  uid: 999
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
 
 # Shared by the runners below: where they register. Defaults to the API's in-cluster Service, so
 # runner traffic never leaves the cluster. Set it to externalUrl for runners in another cluster --
@@ -258,7 +314,7 @@ registry:
   enabled: null
   replicaCount: 2
   image:
-    repository: registry.infradots.com/infradots/idp-registry
+    repository: registry.infradots.com/idp-registry
     tag: "0.2.0"
     pullPolicy: IfNotPresent
   # Its secret environment: IDP_API_TOKEN (a service account with the `registry` scope),

@@ -21,6 +21,35 @@
         "token": {"type": "string"}
       }
     },
+    "datastore": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {"$ref": "#/definitions/image"},
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "database": {"type": "string", "minLength": 1},
+            "username": {"type": "string", "minLength": 1},
+            "password": {"type": "string"}
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": {"type": "string", "minLength": 1},
+            "storageClass": {"type": "string"}
+          }
+        },
+        "uid": {"type": "integer", "minimum": 1},
+        "resources": {"type": "object"},
+        "nodeSelector": {"type": "object"},
+        "tolerations": {"type": "array"}
+      }
+    },
     "component": {
       "type": "object",
       "properties": {
@@ -56,7 +85,7 @@
         "existingSecret": {"type": "string"},
         "token": {"type": "string"},
         "registry": {"type": "string", "minLength": 1},
-        "username": {"type": "string", "minLength": 1}
+        "organization": {"type": "string"}
       }
     },
     "platform": {
@@ -68,6 +97,7 @@
         "secretData": {"type": "object"},
         "settingsModule": {"type": "string", "minLength": 1},
         "adminUrl": {"type": "string"},
+        "email": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
         "fromEmail": {"type": "string"},
         "websiteUrl": {"type": "string"},
         "cookieDomain": {"type": "string"},
@@ -76,6 +106,8 @@
         "extraEnvFrom": {"type": "array"}
       }
     },
+    "postgresql": {"$ref": "#/definitions/datastore"},
+    "redis": {"$ref": "#/definitions/datastore"},
     "api": {
       "allOf": [{"$ref": "#/definitions/component"}],
       "properties": {"migrations": {"type": "boolean"}}

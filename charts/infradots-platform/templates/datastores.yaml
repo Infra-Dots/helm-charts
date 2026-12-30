@@ -1,0 +1,92 @@
+{{- if .Values.postgresql.enabled }}
+{{- include "platform.datastore" (dict
+      "root" .
+      "name" "postgresql"
+      "values" .Values.postgresql
+      "image" (include "platform.image" (dict "image" .Values.postgresql.image "defaultTag" "16-alpine"))
+      "port" 5432
+      "dataPath" "/var/lib/postgresql/data"
+      "env" (include "platform.postgresqlEnv" .)
+      "probes" (include "platform.postgresqlProbes" .)
+   ) }}
+{{- end }}
+{{- if .Values.redis.enabled }}
+{{- if .Values.postgresql.enabled }}
+---
+{{- end }}
+{{- include "platform.datastore" (dict
+      "root" .
+      "name" "redis"
+      "values" .Values.redis
+      "image" (include "platform.image" (dict "image" .Values.redis.image "defaultTag" "7-alpine"))
+      "port" 6379
+      "dataPath" "/data"
+      "args" (include "platform.redisArgs" .)
+      "env" (include "platform.redisEnv" .)
+      "probes" (include "platform.redisProbes" .)
+   ) }}
+{{- end }}
+
+{{/* PGDATA sits in a subdirectory because a fresh volume may hand the mount point a lost+found. */}}
+{{- define "platform.postgresqlEnv" -}}
+- name: POSTGRES_DB
+  value: {{ .Values.postgresql.auth.database | quote }}
+- name: POSTGRES_USER
+  value: {{ .Values.postgresql.auth.username | quote }}
+- name: POSTGRES_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "platform.datastoreSecretName" . }}
+      key: POSTGRES_PASSWORD
+- name: PGDATA
+  value: /var/lib/postgresql/data/pgdata
+{{- end }}
+
+{{- define "platform.postgresqlProbes" -}}
+{{- $check := printf "pg_isready -U %s -d %s" .Values.postgresql.auth.username .Values.postgresql.auth.database }}
+livenessProbe:
+  exec:
+    command: ["/bin/sh", "-c", {{ $check | quote }}]
+  initialDelaySeconds: 30
+  periodSeconds: 15
+  timeoutSeconds: 5
+readinessProbe:
+  exec:
+    command: ["/bin/sh", "-c", {{ $check | quote }}]
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+{{- end }}
+
+{{/* appendonly: Celery's queue lives here, so a restart must not drop what was not yet consumed.
+No maxmemory -- evicting a broker's keys loses jobs. */}}
+{{- define "platform.redisArgs" -}}
+- --appendonly
+- "yes"
+- --requirepass
+- $(REDIS_PASSWORD)
+{{- end }}
+
+{{- define "platform.redisEnv" -}}
+- name: REDIS_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "platform.datastoreSecretName" . }}
+      key: REDIS_PASSWORD
+{{- end }}
+
+{{- define "platform.redisProbes" -}}
+{{- $check := "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" ping" }}
+livenessProbe:
+  exec:
+    command: ["/bin/sh", "-c", {{ $check | quote }}]
+  initialDelaySeconds: 20
+  periodSeconds: 15
+  timeoutSeconds: 5
+readinessProbe:
+  exec:
+    command: ["/bin/sh", "-c", {{ $check | quote }}]
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+{{- end }}
