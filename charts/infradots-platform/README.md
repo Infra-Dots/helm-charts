@@ -27,8 +27,8 @@ Bring:
 
 | | |
 |---|---|
-| **PostgreSQL 14+** | `DATABASE_URL`. The platform's only database — or `postgresql.enabled`, see *Datastores* |
-| **Redis 6+** | `REDIS_URL`. Celery's broker and the cache — or `redis.enabled` |
+| **PostgreSQL 14+** | `DATABASE_URL`. The platform's only database — or `postgresql.enabled` to run `postgres:16-alpine` in the cluster: one replica, one PVC, **no backups**, see *Datastores* |
+| **Redis 6+** | `REDIS_URL`. Celery's broker and the cache — or `redis.enabled` to run `redis:7-alpine` the same way |
 | **An S3 bucket** | `S3_BUCKET_NAME`. Terraform configurations, state, plan files and job output live here — it is not optional. For S3-compatible storage, boto3 reads `AWS_ENDPOINT_URL_S3` |
 | **A hostname and a TLS certificate** | One hostname serves everything: `externalUrl` |
 
