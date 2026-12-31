@@ -44,13 +44,21 @@ jobs:
               echo "== $values"
               helm template ci "$chart" -f "$values" \
                 --set agent.registration.token=ci --set executor.registration.token=ci \
-                | kubeconform -strict -summary -kubernetes-version 1.30.0
+                | kubeconform -strict -summary -kubernetes-version 1.30.0 \
+                  -schema-location default \
+                  -schema-location "$CRDS"
             done
           done
+        env:
+          # Gateway API and the other CRDs the charts render are not in kubeconform's bundled schemas.
+          CRDS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
       - name: Create kind cluster
         uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
 
       # Installs each chart with every ci/*-values.yaml and waits for it to be ready.
+      # infradots-platform is excluded: its images come from the license-gated registry, so no
+      # throwaway cluster can pull them. Lint and the manifest validation above cover it, and
+      # kind-test.yaml installs its datastores on a real cluster.
       - name: Install
-        run: ct install --config ct.yaml --all
+        run: ct install --config ct.yaml --all --excluded-charts infradots-platform

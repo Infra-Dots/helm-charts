@@ -8,6 +8,7 @@ helm repo update
 | Chart | |
 |---|---|
 | [`infradots-runner`](charts/infradots-runner) | Run InfraDots in your own cluster. The agent runner reviews and implements infrastructure changes with your own model account; the executor runs Terraform/OpenTofu/Terragrunt. |
+| [`infradots-platform`](charts/infradots-platform) | Run the whole platform in your own cluster: API, dashboard, workers, runners, module registry and policy engine, in flavours from `simple` to `full`. Enterprise plan only. |
 
 Docs: [infradots.com/docs/self-hosted-runners](https://infradots.com/docs/self-hosted-runners)
 
@@ -21,6 +22,7 @@ Locally:
 ```bash
 ct lint --config ct.yaml --all
 helm template t charts/infradots-runner -f charts/infradots-runner/examples/with-executor.yaml
+helm template t charts/infradots-platform -f charts/infradots-platform/examples/trial.yaml
 ```
 
 ## License

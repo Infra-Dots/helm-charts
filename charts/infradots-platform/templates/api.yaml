@@ -1,0 +1,81 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "api")) "true" }}
+{{- $image := include "platform.image" (dict "image" .Values.platform.image "defaultTag" .Chart.AppVersion) }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "api"
+      "values" .Values.api
+      "image" $image
+      "pullPolicy" .Values.platform.image.pullPolicy
+      "uid" 1001
+      "fsGroup" true
+      "port" 8000
+      "command" (include "platform.bashCommand" .)
+      "args" (include "platform.apiArgs" .)
+      "env" (include "platform.djangoEnv" .)
+      "envFrom" (include "platform.djangoEnvFrom" .)
+      "probes" (include "platform.apiProbes" .)
+      "volumeMounts" (include "platform.apiVolumeMounts" .)
+      "volumes" (include "platform.apiVolumes" .)
+      "initContainers" (include "platform.apiInitContainers" .)
+   ) }}
+{{- end }}
+
+{{- define "platform.bashCommand" -}}
+- /bin/bash
+- -c
+{{- end }}
+
+{{- define "platform.apiArgs" -}}
+- python3 manage.py collectstatic --noinput && daphne config.asgi:application -b 0.0.0.0 --proxy-headers
+{{- end }}
+
+{{- define "platform.apiProbes" -}}
+livenessProbe:
+  httpGet:
+    path: /api/healthz/
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /api/healthz/
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+{{- end }}
+
+{{- define "platform.apiVolumeMounts" -}}
+- name: static
+  mountPath: /static
+{{- end }}
+
+{{- define "platform.apiVolumes" -}}
+- name: static
+  emptyDir: {}
+{{- end }}
+
+{{/* migrate, then the permission rows no migration creates, then the schedules the scheduler reads
+from its own table. All three are idempotent, so they re-run on every rollout without effect. */}}
+{{- define "platform.apiInitContainers" -}}
+{{- if .Values.api.migrations }}
+- name: dbmigrate
+  image: {{ include "platform.image" (dict "image" .Values.platform.image "defaultTag" .Chart.AppVersion) | quote }}
+  imagePullPolicy: {{ .Values.platform.image.pullPolicy }}
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  command: ["/bin/bash", "-c"]
+  args:
+    - >-
+      python3 manage.py migrate
+      && python3 manage.py create_permissions
+      && python3 manage.py create_scheduled_tasks
+  env:
+    {{- include "platform.djangoEnv" . | trim | nindent 4 }}
+  envFrom:
+    {{- include "platform.djangoEnvFrom" . | trim | nindent 4 }}
+  resources:
+    {{- toYaml .Values.api.resources | nindent 4 }}
+{{- end }}
+{{- end }}

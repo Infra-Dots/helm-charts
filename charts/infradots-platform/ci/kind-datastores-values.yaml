@@ -1,0 +1,30 @@
+# The part of this chart a cluster with no license can install: the datastores, their generated
+# passwords and the Secret the chart owns. The platform's own images live behind
+# registry.infradots.com, so api, worker, scheduler, app and the runners are off here -- the
+# kind-test workflow installs exactly this and then talks to both datastores.
+externalUrl: https://idp.ci.example.com
+
+postgresql:
+  enabled: true
+  persistence:
+    size: 1Gi
+
+redis:
+  enabled: true
+  persistence:
+    size: 1Gi
+
+api:
+  enabled: false
+worker:
+  enabled: false
+scheduler:
+  enabled: false
+app:
+  enabled: false
+executor:
+  enabled: false
+
+# Nothing to route with every component off.
+ingress:
+  enabled: false

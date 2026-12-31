@@ -1,0 +1,49 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "app")) "true" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "platform.fullname" . }}-app
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    {{- include "platform.selectorLabels" (dict "root" . "component" "app") | nindent 4 }}
+data:
+  env-config.js: |
+    {{- include "platform.appConfig" . | trim | nindent 4 }}
+{{- end }}
+{{- if eq (include "platform.enabled" (dict "root" . "component" "opa")) "true" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "platform.fullname" . }}-opa
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    {{- include "platform.selectorLabels" (dict "root" . "component" "opa") | nindent 4 }}
+data:
+  config.yaml: |
+    {{- include "platform.opaConfig" . | trim | nindent 4 }}
+{{- end }}
+
+{{/* Read by the dashboard at load time, so one image serves every install. */}}
+{{- define "platform.appConfig" -}}
+{{- $url := include "platform.externalUrl" . }}
+window._env_ = {
+  REACT_APP_WEBSITE_URL: {{ default $url .Values.platform.websiteUrl | quote }},
+  REACT_APP_API_URL: {{ $url | quote }},
+  REACT_APP_IDP_APP_URL: {{ $url | quote }},
+}
+{{- end }}
+
+{{/* OPA pulls each organization's policies from the API as a bundle; nothing lives in OPA itself. */}}
+{{- define "platform.opaConfig" -}}
+services:
+  idp:
+    url: {{ include "platform.internalApiUrl" . }}/api
+bundles:
+  infradots:
+    service: idp
+    resource: policy/bundle.tar.gz
+    polling:
+      min_delay_seconds: 30
+      max_delay_seconds: 120
+{{- end }}

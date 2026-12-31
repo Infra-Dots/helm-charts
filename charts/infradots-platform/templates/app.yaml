@@ -1,0 +1,53 @@
+{{- if eq (include "platform.enabled" (dict "root" . "component" "app")) "true" }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "app"
+      "values" .Values.app
+      "image" (include "platform.image" (dict "image" .Values.app.image "defaultTag" .Chart.AppVersion))
+      "pullPolicy" .Values.app.image.pullPolicy
+      "uid" 1001
+      "port" 3000
+      "env" (include "platform.appEnv" .)
+      "probes" (include "platform.appProbes" .)
+      "volumeMounts" (include "platform.appVolumeMounts" .)
+      "volumes" (include "platform.appVolumes" .)
+      "podAnnotations" (include "platform.appConfigChecksum" .)
+   ) }}
+{{- end }}
+
+{{/* The dashboard is a static bundle: the API's URL is read from this file at load time, not baked
+into the image. */}}
+{{- define "platform.appEnv" -}}
+- name: IDP_APP_ENV_PATH
+  value: /configmap/env-config.js
+{{- end }}
+
+{{- define "platform.appProbes" -}}
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 20
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+{{- end }}
+
+{{- define "platform.appVolumeMounts" -}}
+- name: configmap
+  mountPath: /configmap
+{{- end }}
+
+{{- define "platform.appVolumes" -}}
+- name: configmap
+  configMap:
+    name: {{ include "platform.fullname" . }}-app
+{{- end }}
+
+{{- define "platform.appConfigChecksum" -}}
+checksum/config: {{ include "platform.appConfig" . | sha256sum }}
+{{- end }}

@@ -1,0 +1,24 @@
+# The smallest install that works: the platform, the dashboard, and PostgreSQL and Redis in the
+# cluster. Nothing else to create first -- the chart generates DJANGO_SECRET_KEY, IDP_JWT_KEY and
+# IDP_ENCRYPTION_KEY, and builds DATABASE_URL and REDIS_URL from the datastores it installs.
+# Back up the generated Secret: IDP_ENCRYPTION_KEY is not recoverable from a database dump.
+externalUrl: https://idp.example.com
+
+license:
+  # Your organization's name is the registry username; the token comes from
+  # Settings -> Registry Tokens.
+  organization: <your InfraDots organization>
+  token: idp_<your pull token>
+
+postgresql:
+  enabled: true
+  persistence:
+    size: 20Gi
+
+redis:
+  enabled: true
+
+ingress:
+  className: nginx
+  tls:
+    secretName: idp-example-com-tls

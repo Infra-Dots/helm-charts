@@ -1,0 +1,80 @@
+{{- $enabled := eq (include "platform.enabled" (dict "root" . "component" "executor")) "true" }}
+{{- if and $enabled (include "platform.hasToken" (dict "root" . "component" "executor")) }}
+{{- include "platform.workload" (dict
+      "root" .
+      "name" "executor"
+      "values" .Values.executor
+      "image" (include "platform.image" (dict "image" .Values.executor.image "defaultTag" .Chart.AppVersion))
+      "pullPolicy" .Values.executor.image.pullPolicy
+      "uid" 1001
+      "readOnly" true
+      "gracePeriod" .Values.executor.terminationGracePeriodSeconds
+      "env" (include "platform.executorEnv" .)
+      "envFrom" (include "platform.executorEnvFrom" .)
+      "volumeMounts" (include "platform.executorVolumeMounts" .)
+      "volumes" (include "platform.executorVolumes" .)
+   ) }}
+{{- end }}
+
+{{- define "platform.executorEnv" -}}
+- name: REGISTRATION_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "platform.tokenSecretName" (dict "root" . "component" "executor") }}
+      key: {{ include "platform.tokenSecretKey" (dict "root" . "component" "executor") }}
+- name: BASE_URL
+  value: "{{ include "platform.runnerIdpUrl" . }}/api/workers"
+- name: WEBSOCKET_URL
+  value: {{ include "platform.runnerWebsocketUrl" . | quote }}
+- name: WORKING_DIR
+  value: /app/work
+- name: EXECUTABLE_CACHE_ENABLED
+  value: {{ .Values.executor.executableCache.enabled | quote }}
+- name: EXECUTABLE_CACHE_DIR
+  value: /app/cache
+# The root filesystem is read-only: HOME (terraform's and git's files) moves to /tmp, and tflint
+# keeps using the ruleset plugins baked into the image.
+- name: HOME
+  value: /tmp
+- name: TFLINT_PLUGIN_DIR
+  value: /home/appuser/.tflint.d/plugins
+{{- with .Values.executor.terraformReleasesUrl }}
+- name: TERRAFORM_RELEASES_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.executor.terragruntReleasesUrl }}
+- name: TERRAGRUNT_RELEASES_URL
+  value: {{ . | quote }}
+{{- end }}
+- name: LOG_LEVEL
+  value: {{ .Values.executor.logLevel | quote }}
+{{- include "platform.proxyEnv" . }}
+{{- end }}
+
+{{- define "platform.executorEnvFrom" -}}
+{{- with .Values.executor.extraEnvFrom }}
+{{- toYaml . }}
+{{- end }}
+{{- end }}
+
+{{- define "platform.executorVolumeMounts" -}}
+- name: work
+  mountPath: /app/work
+- name: cache
+  mountPath: /app/cache
+- name: tmp
+  mountPath: /tmp
+{{- end }}
+
+{{/* Wiped between jobs. Terraform binaries and providers run from here. */}}
+{{- define "platform.executorVolumes" -}}
+- name: work
+  emptyDir:
+    sizeLimit: {{ .Values.executor.workDir.sizeLimit }}
+- name: cache
+  emptyDir:
+    sizeLimit: {{ .Values.executor.executableCache.sizeLimit }}
+- name: tmp
+  emptyDir:
+    sizeLimit: 2Gi
+{{- end }}

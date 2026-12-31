@@ -1,0 +1,18 @@
+# chart-testing: every component, on Gateway API, with secrets that already exist.
+externalUrl: https://idp.ci.example.com
+flavour: full
+license:
+  existingSecret: infradots-license
+platform:
+  existingSecret: idp-credentials
+registry:
+  existingSecret: idp-registry-credentials
+agent:
+  model:
+    provider: bedrock
+    map:
+      claude-opus-5: eu.anthropic.claude-opus-5-v1:0
+ingress:
+  enabled: false
+httpRoute:
+  enabled: true

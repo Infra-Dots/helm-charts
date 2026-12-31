@@ -1,0 +1,122 @@
+# What `ct install` in lint-test.yaml cannot do: install part of infradots-platform on a real
+# cluster. The platform's own images come from the license-gated registry, so this installs the
+# datastores -- PostgreSQL and Redis, the only images a throwaway cluster can pull -- and then
+# proves the things templating alone cannot: that the pods start under the uid and fsGroup the
+# chart picks, that the URL it builds actually connects, that the PVC holds data across a restart,
+# and that an upgrade keeps the generated keys instead of rotating them.
+name: Kind test
+
+on:
+  pull_request:
+    paths:
+      - charts/infradots-platform/**
+      - .github/workflows/kind-test.yaml
+  push:
+    branches:
+      - main
+    paths:
+      - charts/infradots-platform/**
+      - .github/workflows/kind-test.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kind-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE: idp
+  NAMESPACE: idp
+  # "idp" does not contain the chart name, so platform.fullname is release-chart.
+  FULLNAME: idp-infradots-platform
+  VALUES: charts/infradots-platform/ci/kind-datastores-values.yaml
+
+jobs:
+  datastores:
+    name: In-cluster PostgreSQL and Redis
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Helm
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+
+      - name: Create kind cluster
+        uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+
+      # --wait covers both StatefulSets: a pod that cannot write its data directory never goes
+      # ready, which is how a wrong uid or a missing fsGroup fails here rather than in a customer's
+      # cluster.
+      - name: Install
+        run: |
+          helm install "$RELEASE" charts/infradots-platform \
+            --namespace "$NAMESPACE" --create-namespace \
+            -f "$VALUES" --wait --timeout 5m
+
+      # The client runs in the datastore's own pod: `kubectl run -i` races the attach against the
+      # container's start and loses the output entirely ("container not found in pod"). The URL
+      # names the Service, so DNS, port, password and database name are still all exercised.
+      - name: PostgreSQL accepts the URL the chart built
+        run: |
+          url=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-datastore" \
+            -o jsonpath='{.data.DATABASE_URL}' | base64 -d)
+          kubectl -n "$NAMESPACE" exec "statefulset/$FULLNAME-postgresql" -- \
+            psql "$url" -c 'select 1' | grep -q '1 row'
+
+      - name: Redis accepts the URL the chart built
+        run: |
+          url=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-datastore" \
+            -o jsonpath='{.data.REDIS_URL}' | base64 -d)
+          kubectl -n "$NAMESPACE" exec "statefulset/$FULLNAME-redis" -- \
+            redis-cli -u "$url" ping | grep -q PONG
+
+      # The flag's whole point: the data outlives the pod. A PVC that is not really mounted, or a
+      # PGDATA that lands on the mount point itself, only shows up here.
+      - name: The PVC keeps PostgreSQL's data across a restart
+        run: |
+          kubectl -n "$NAMESPACE" exec "statefulset/$FULLNAME-postgresql" -- \
+            psql -U idp -d idp -c 'create table kind_test (id int); insert into kind_test values (1);'
+          kubectl -n "$NAMESPACE" delete pod "$FULLNAME-postgresql-0"
+          for _ in $(seq 60); do
+            kubectl -n "$NAMESPACE" get pod "$FULLNAME-postgresql-0" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          kubectl -n "$NAMESPACE" wait --for=condition=ready "pod/$FULLNAME-postgresql-0" --timeout=3m
+          rows=$(kubectl -n "$NAMESPACE" exec "statefulset/$FULLNAME-postgresql" -- \
+            psql -U idp -d idp -tAc 'select count(*) from kind_test')
+          [ "$rows" = "1" ] || { echo "::error::the table is gone after a restart: count=$rows"; exit 1; }
+
+      # Rotating IDP_JWT_KEY logs everyone out and rotating IDP_ENCRYPTION_KEY orphans every stored
+      # credential, so the lookup that keeps them has to hold across an upgrade.
+      - name: An upgrade keeps the generated keys and passwords
+        run: |
+          keys_before=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-credentials" -o jsonpath='{.data}')
+          datastore_before=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-datastore" -o jsonpath='{.data}')
+          helm upgrade "$RELEASE" charts/infradots-platform \
+            --namespace "$NAMESPACE" -f "$VALUES" --wait --timeout 5m
+          keys_after=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-credentials" -o jsonpath='{.data}')
+          datastore_after=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-datastore" -o jsonpath='{.data}')
+          [ "$keys_before" = "$keys_after" ] \
+            || { echo "::error::the platform keys rotated on upgrade"; exit 1; }
+          [ "$datastore_before" = "$datastore_after" ] \
+            || { echo "::error::the datastore passwords rotated on upgrade"; exit 1; }
+
+      # Fernet takes the base64 of exactly 32 bytes; openssl rand -hex 32 does not qualify.
+      - name: The generated IDP_ENCRYPTION_KEY is a usable Fernet key
+        run: |
+          key=$(kubectl -n "$NAMESPACE" get secret "$FULLNAME-credentials" \
+            -o jsonpath='{.data.IDP_ENCRYPTION_KEY}' | base64 -d)
+          bytes=$(printf %s "$key" | tr '_-' '/+' | base64 -d | wc -c)
+          [ "$bytes" -eq 32 ] \
+            || { echo "::error::IDP_ENCRYPTION_KEY decodes to $bytes bytes, Fernet needs 32"; exit 1; }
+
+      - name: Dump the cluster on failure
+        if: failure()
+        run: |
+          kubectl -n "$NAMESPACE" get pods,pvc,statefulset,svc
+          kubectl -n "$NAMESPACE" describe pods
+          kubectl -n "$NAMESPACE" logs "statefulset/$FULLNAME-postgresql" --tail=100 || true
+          kubectl -n "$NAMESPACE" logs "statefulset/$FULLNAME-redis" --tail=100 || true
