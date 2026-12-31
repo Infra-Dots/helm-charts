@@ -166,7 +166,7 @@ postgresql:
   enabled: false
   image:
     repository: docker.io/library/postgres
-    tag: "16-alpine"
+    tag: "17-alpine"
     pullPolicy: IfNotPresent
   auth:
     database: idp

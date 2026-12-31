@@ -3,7 +3,7 @@
       "root" .
       "name" "postgresql"
       "values" .Values.postgresql
-      "image" (include "platform.image" (dict "image" .Values.postgresql.image "defaultTag" "16-alpine"))
+      "image" (include "platform.image" (dict "image" .Values.postgresql.image "defaultTag" "17-alpine"))
       "port" 5432
       "dataPath" "/var/lib/postgresql/data"
       "env" (include "platform.postgresqlEnv" .)

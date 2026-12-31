@@ -2,7 +2,7 @@
 
 The whole InfraDots platform in your own cluster — the API, the dashboard, the background workers, the
 Terraform/OpenTofu executor, the agent runner, the private module registry and the policy engine. **Enterprise
-plan only**: the platform images are served by the InfraDots image gate, which checks your license and your plan.
+plan only**: the platform images are served by the InfraDots image registry, which checks your license and your plan.
 
 Running only the runners against InfraDots' own hosted platform? Use
 [`infradots-runner`](../infradots-runner) instead.
@@ -27,7 +27,7 @@ Bring:
 
 | | |
 |---|---|
-| **PostgreSQL 14+** | `DATABASE_URL`. The platform's only database — or `postgresql.enabled` to run `postgres:16-alpine` in the cluster: one replica, one PVC, **no backups**, see *Datastores* |
+| **PostgreSQL 14+** | `DATABASE_URL`. The platform's only database — or `postgresql.enabled` to run `postgres:17-alpine` in the cluster: one replica, one PVC, **no backups**, see *Datastores* |
 | **Redis 6+** | `REDIS_URL`. Celery's broker and the cache — or `redis.enabled` to run `redis:7-alpine` the same way |
 | **An S3 bucket** | `S3_BUCKET_NAME`. Terraform configurations, state, plan files and job output live here — it is not optional. For S3-compatible storage, boto3 reads `AWS_ENDPOINT_URL_S3` |
 | **A hostname and a TLS certificate** | One hostname serves everything: `externalUrl` |
@@ -122,7 +122,7 @@ platform Secret's `envFrom`, so a stale `DATABASE_URL` in that Secret cannot tak
 
 | | PostgreSQL | Redis |
 |---|---|---|
-| Image | `postgres:16-alpine` | `redis:7-alpine` |
+| Image | `postgres:17-alpine` | `redis:7-alpine` |
 | PVC | `postgresql.persistence.size`, default `20Gi` | `redis.persistence.size`, default `8Gi` |
 | Runs as | uid `70` (the alpine image's user; Debian tags use `999`) | uid `999` |
 | Config | `auth.database`, `auth.username` | `--appendonly yes`, no `maxmemory` — evicting a broker's keys loses queued jobs |
