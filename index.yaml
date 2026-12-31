@@ -1,5 +1,50 @@
 apiVersion: v1
 entries:
+  infradots-platform:
+  - annotations:
+      artifacthub.io/images: |
+        - name: idp
+          image: registry.infradots.com/idp:1.0.0
+        - name: idp-app
+          image: registry.infradots.com/idp-app:2.57.0
+        - name: idp-registry
+          image: registry.infradots.com/idp-registry:0.2.0
+        - name: idp-agent
+          image: public.ecr.aws/e5i7i1j1/idp-agent:0.5.0
+        - name: idp-executor
+          image: public.ecr.aws/e5i7i1j1/idp-executor:1.9.0
+        - name: opa
+          image: docker.io/openpolicyagent/opa:1.4.2
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/Infra-Dots/helm-charts/tree/main/charts/infradots-platform
+    apiVersion: v2
+    appVersion: 1.0.0
+    created: "2026-12-31T08:42:10.804782944Z"
+    description: 'The whole InfraDots platform in your own cluster: API, background
+      workers, dashboard, the Terraform/OpenTofu executor, the agent runner, the private
+      module registry and the policy engine.'
+    digest: 025a7b66fdf03d26f9099f7df1ee0fec572d0359b5bf3eeff5f97c22c1e26288
+    home: https://infradots.com
+    keywords:
+    - infradots
+    - terraform
+    - opentofu
+    - infrastructure-as-code
+    - self-hosted
+    - ai-agent
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: InfraDots
+      url: https://infradots.com
+    name: infradots-platform
+    sources:
+    - https://github.com/Infra-Dots/helm-charts
+    type: application
+    urls:
+    - https://github.com/Infra-Dots/helm-charts/releases/download/infradots-platform-0.1.0/infradots-platform-0.1.0.tgz
+    version: 0.1.0
   infradots-runner:
   - annotations:
       artifacthub.io/images: |
@@ -36,4 +81,4 @@ entries:
     urls:
     - https://github.com/Infra-Dots/helm-charts/releases/download/infradots-runner-0.1.0/infradots-runner-0.1.0.tgz
     version: 0.1.0
-generated: "2026-10-06T19:59:16.634483991Z"
+generated: "2026-12-31T08:42:10.804791416Z"
